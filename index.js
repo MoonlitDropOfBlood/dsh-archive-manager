@@ -147,13 +147,73 @@ export class ArchiveManagerService extends TypertRemoteService {
    * writer: durable write + registry cache sync + `domain/changed` emission.
    */
   async writeArchived(next) {
+    const registry = this.ctx.workspaceRegistry;
+    if (!registry) throw new Error("workspace registry unavailable");
+    // DSH 0.3 removed the registry's private `setState` writer; the public
+    // archive API is the supported path: compute the diff against the live
+    // archive set and archive/unarchive each id. Every removal this plugin
+    // performs (restore, delete, reconcile) is an unarchive. Older builds (and
+    // the pre-0.3 verification doubles) keep the whole-set writer, so fall
+    // back to it when the public pair is unavailable.
+    if (
+      typeof registry.archiveSession === "function" &&
+      typeof registry.unarchiveSession === "function"
+    ) {
+      const current = new Set(
+        (Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : [])
+          .map((id) => String(id)),
+      );
+      const target = new Set(next.map((id) => String(id)));
+      for (const id of current) {
+        if (!target.has(id)) await registry.unarchiveSession(id);
+      }
+      for (const id of target) {
+        if (!current.has(id)) await registry.archiveSession(id, { stopActivity: true });
+      }
+      return;
+    }
+    if (typeof registry.setState !== "function") {
+      throw new Error("workspace registry exposes neither archiveSession nor setState");
+    }
     const domain = this.workspaceDomain();
     if (!domain) throw new Error("workspace domain unavailable");
     const state = domain.global.get();
-    await this.ctx.workspaceRegistry.setState({
+    await registry.setState({
       ...state,
       archivedSessionIds: next,
     });
+  }
+
+  /**
+   * Resolve the current log artifact of one session across DSH generations.
+   *
+   * DSH < 0.2.0 exposed `sessionPersistence.locate(header)`; DSH >= 0.3 keeps
+   * the same information on `sessionPersistence.stat(id).location.path` and no
+   * longer implements `locate` on the service. Both are tried so the delete /
+   * ghost paths keep working when the profile moves to 0.3.
+   *
+   * @param {object} headerOrSession - a session header or a live session.
+   * @returns {Promise<string|undefined>} absolute log path when resolvable.
+   */
+  async resolveLogPath(headerOrSession) {
+    const persistence = this.ctx.get("sessionPersistence");
+    if (!persistence) return undefined;
+    const header = headerOrSession && headerOrSession.header ? headerOrSession.header : headerOrSession;
+    if (!header || header.id === undefined) return undefined;
+    try {
+      if (typeof persistence.locate === "function") {
+        const located = persistence.locate(header);
+        if (located && typeof located.path === "string" && located.path !== "") return located.path;
+      }
+      if (typeof persistence.stat === "function") {
+        const snapshot = await persistence.stat(header.id);
+        const path = snapshot && snapshot.location && snapshot.location.path;
+        if (typeof path === "string" && path !== "") return path;
+      }
+    } catch {
+      /* unresolvable → caller treats it as "cannot locate" */
+    }
+    return undefined;
   }
 
   /** Resolve a session header (live-preferred, then persisted). */
@@ -242,21 +302,27 @@ export class ArchiveManagerService extends TypertRemoteService {
     }
     const header = liveSession ? liveSession.header : await this.findHeader(sessionId);
     const sessionPersistence = this.ctx.get("sessionPersistence");
-    if (header && (!sessionPersistence || typeof sessionPersistence.locate !== "function")) {
+    if (
+      header &&
+      (!sessionPersistence ||
+        (typeof sessionPersistence.locate !== "function" &&
+          typeof sessionPersistence.stat !== "function"))
+    ) {
       // The header exists but this build cannot tell us where its log lives.
       // Claiming success here would silently keep the session on disk.
       return {
         ok: false,
         error: {
           code: "locate-unavailable",
-          message: "当前 DSH 版本的会话存储未提供 locate()，无法定位会话日志目录，已保留归档条目",
+          message: "当前 DSH 版本的会话存储未提供 locate()/stat()，无法定位会话日志目录，已保留归档条目",
         },
       };
     }
     let location;
     if (header) {
       try {
-        location = sessionPersistence.locate(header);
+        const locatedPath = await this.resolveLogPath(header);
+        location = locatedPath === undefined ? undefined : { path: locatedPath };
       } catch {
         location = undefined;
       }
@@ -390,7 +456,7 @@ export class ArchiveManagerService extends TypertRemoteService {
   async state() {
     const sessions = this.ctx.get("sessions");
     const sessionPersistence = this.ctx.get("sessionPersistence");
-    if (!sessions || !sessionPersistence || typeof sessionPersistence.locate !== "function") {
+    if (!sessions || !sessionPersistence) {
       return { ok: true, value: { ghostIds: [] } };
     }
     void this.reconcileArchived();
@@ -400,11 +466,11 @@ export class ArchiveManagerService extends TypertRemoteService {
       try {
         const session = sessions.get(id);
         if (session === undefined) continue; // not live in memory → not a ghost
-        const location = sessionPersistence.locate(session.header);
+        const locatedPath = await this.resolveLogPath(session.header);
         // Live but the log is gone → ghost the client hides. Probed against the
         // owning session directory, i.e. exactly what `delete` removes: on DSH
-        // >= 0.2.0 `locate` names the current generation's file inside it.
-        if (location && location.path && !existsSync(deletionTarget(location.path))) ghostIds.push(id);
+        // >= 0.2.0 the located path names the current generation's file inside it.
+        if (locatedPath && !existsSync(deletionTarget(locatedPath))) ghostIds.push(id);
       } catch {
         /* skip */
       }
