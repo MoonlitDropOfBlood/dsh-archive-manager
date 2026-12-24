@@ -7,6 +7,13 @@
  *   - invoking each inject callback performs its ctx.slots.register() with
  *     the expected name/id/order and a real component reference (catches any
  *     undefined identifier or apply-order bug in the modern-mode path).
+ *   - the settings-shell registrations are covered too: right after apply()
+ *     nothing settings-related is requested yet (that IS the legacy path —
+ *     pre-0.1.7 builds never declare the sidebar slots, so the settings page
+ *     is never asked for), and the two settings slots are requested exactly
+ *     once, only after a 0.1.7 sidebar slot fires. Driving them registers the
+ *     `settings.section` page (id "archive-manager", label 「归档管理」,
+ *     order 35) and its `settings.section.icon` navigation icon.
  * React rendering itself is out of scope — no DOM/React here.
  */
 import path from "node:path";
@@ -228,25 +235,96 @@ expect(
   `three slot injects registered (got ${JSON.stringify(names)})`
 );
 
-// --- drive each inject callback (as the declaring slot would) --------------
-for (const { slotName, callback } of injects) {
-  try {
-    const dispose = callback();
-    if (typeof dispose !== "function") throw new Error("inject callback must return its registration disposer");
-    ok(`inject fires for ${slotName} and registers one entry`);
-  } catch (error) {
-    fail(`inject fires for ${slotName}`, error);
-  }
+// --- legacy path: the settings page must not be requested up front ---------
+// Before any sidebar slot callback fires, the plugin must not have asked for
+// the settings slots at all: on pre-0.1.7 runtimes those callbacks never run,
+// so the settings page is never requested and the legacy footer button stays.
+expect(
+  !names.includes("settings.section"),
+  "no settings.section inject right after apply() (legacy path is untouched)"
+);
+expect(
+  !names.includes("settings.section.icon"),
+  "no settings.section.icon inject right after apply() (legacy path is untouched)"
+);
+
+// --- drive the inject callbacks (as the declaring slot would) --------------
+const driveInject = (slotName) => {
+  const entry = injects.find((i) => i.slotName === slotName);
+  if (!entry) throw new Error(`no inject registered for slot "${slotName}"`);
+  const dispose = entry.callback();
+  if (typeof dispose !== "function") throw new Error("inject callback must return its registration disposer");
+  ok(`inject fires for ${slotName} and registers one entry`);
+  return entry;
+};
+
+const countInject = (slotName) => injects.filter((i) => i.slotName === slotName).length;
+
+// The first declared 0.1.7 sidebar slot flips the version switch and asks
+// for the two settings slots — exactly once, no matter how many sidebar
+// slots fire afterwards.
+try {
+  driveInject("sidebar.workspaces.session.menu.item");
+} catch (error) {
+  fail("inject fires for sidebar.workspaces.session.menu.item", error);
+}
+expect(
+  injects.length === 5,
+  `the 0.1.7 sidebar slot adds the two settings injects (got ${injects.length} injects: ${JSON.stringify(injects.map((i) => i.slotName))})`
+);
+expect(countInject("settings.section") === 1, "settings.section requested exactly once");
+expect(countInject("settings.section.icon") === 1, "settings.section.icon requested exactly once");
+
+try {
+  driveInject("sidebar.workspaces.session.row.action");
+} catch (error) {
+  fail("inject fires for sidebar.workspaces.session.row.action", error);
+}
+expect(
+  injects.length === 5,
+  `the second 0.1.7 sidebar slot does not re-request the settings slots (got ${injects.length} injects)`
+);
+expect(countInject("settings.section") === 1, "settings.section still requested only once after the second sidebar slot");
+expect(countInject("settings.section.icon") === 1, "settings.section.icon still requested only once after the second sidebar slot");
+
+try {
+  driveInject("sidebar.footer.action");
+} catch (error) {
+  fail("inject fires for sidebar.footer.action", error);
+}
+try {
+  driveInject("settings.section");
+} catch (error) {
+  fail("inject fires for settings.section", error);
+}
+try {
+  driveInject("settings.section.icon");
+} catch (error) {
+  fail("inject fires for settings.section.icon", error);
 }
 
 const bySlot = new Map(registrations.map((r) => [r.options.name, r]));
 const menu = bySlot.get("sidebar.workspaces.session.menu.item");
 const row = bySlot.get("sidebar.workspaces.session.row.action");
 const foot = bySlot.get("sidebar.footer.action");
+const section = bySlot.get("settings.section");
+const sectionIcon = bySlot.get("settings.section.icon");
 
 expect(menu && menu.options.id === "dsh-archive-manager.delete" && menu.options.order === 450, "menu entry id/order (delete after shipped rows)");
 expect(row && row.options.id === "dsh-archive-manager.delete" && row.options.order === 300, "row entry id/order (delete after archive/pin)");
 expect(foot && foot.options.id === "archive-manager", "footer entry still registered for the confirm dialog");
+
+// --- the settings-shell registrations (modern mode only) ------------------
+expect(registrations.length === 5, `five slot registrations in total (got ${registrations.length})`);
+expect(section && section.options.id === "archive-manager", "settings section id");
+expect(section && section.options.order === 35, "settings section order (35)");
+expect(
+  section && typeof section.options.label === "function" && section.options.label() === "归档管理",
+  "settings section label is a thunk returning 「归档管理」"
+);
+expect(section && typeof section.component === "function", "settings section renders a real component");
+expect(sectionIcon && sectionIcon.options.id === "archive-manager", "settings section icon uses the same id as the page");
+expect(sectionIcon && typeof sectionIcon.component === "function", "settings section icon renders a real component");
 
 // The legacy style tag must be cleared once modern mode is marked.
 const legacyTag = styleTags[1];

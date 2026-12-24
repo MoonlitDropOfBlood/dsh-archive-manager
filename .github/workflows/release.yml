@@ -89,25 +89,26 @@ jobs:
           prerelease: false
           generate_release_notes: true
           body: |
-            ## ${{ github.ref_name }} — 删除会话后侧栏行立即消失
+            ## ${{ github.ref_name }} — 归档管理入口移到设置面板
 
-            ### 🐛 修复
-            - **永久删除后会话仍留在侧栏**：DSH 的会话列表是 live-preferred——删掉日志文件并不会销毁宿主内存里的 Session 对象，`session/list` 仍会把它合并进列表，所以「仅显示已归档」视图会一直显示该行直到重启。
-              - **0.2.x**：删除成功后先结算在途的 `session/list` 拉取，再调用客户端 `sessions.handleSessionRemoved(id)`（shell 处理 `api-session/removed` 的同一入口）立即把行从浏览器会话目录移除；分组、空态同步正确。
-              - **0.1.x（无该入口）**：按 ghost id 注入 `[data-row-key="session:<id>"]{display:none}` CSS 兜底。
-              - `sessions.list` 每次变化重扫 ghost 集合，reconnect 重新拉取也不会让行复活。
-            - ghost 确认框文案改为「侧栏条目已移除，重启 DSH 后彻底清除」。
+            ### ✨ 新增
+            - **DSH ≥ 0.1.7 上归档管理面板加回来，入口在设置里**：设置面板新增「归档管理」分区（独立页面，不是弹窗浮层）。页面内按项目分组、搜索、还原、删除、无效记录与 ghost 提示，与旧版弹窗面板是同一份列表。
+              - 通过 `settings.section`（id `archive-manager`，order 35）与 `settings.section.icon` 注册，只在 modern 模式下请求一次。`settings.section` 自 DSH 0.1.5-rc.3 起存在，`settings.section.icon` 自 0.2.2-rc.1 起存在，更老的运行时自动回落默认齿轮图标。
+            - 侧栏行内的删除入口（归档行悬停 🗑、「…」菜单「删除会话…」）保留不变；DSH < 0.1.7 仍是侧栏底部「归档」按钮加弹窗面板。
+
+            ### 📦 版本范围
+            - `engines.dsh` 与两个 `@deepseek-ai/dsh-*` peer 改为单一区间 `>=0.1.0-rc.6 <0.4`（原来是四段 `||`），以后升级 DSH minor 不必再补段。
 
             ### 🧪 测试
-            - `verify-client-apply.mjs` 新增 ghost 行 CSS 生成、`refresh()` 先于目录移除、目录移除幂等、无入口兜底等断言；`npm run verify` 全绿。
-            - 真实 DSH 0.2.2-rc.5 + headless 客户端实测：archived-only 视图里已删除的 ghost 行不再出现在 DOM（不是仅靠 CSS 隐藏）。
+            - `verify-client-apply.mjs` 新增设置页注册断言（旧版不请求、modern 只请求一次、id / order / label）；`npm run verify` 全绿。
+            - 真实 DSH 0.3.0-rc.4 加无头浏览器实测：设置导航出现「归档管理」；搜索、还原、删除（二次确认）、ghost 提示、暗色主题、侧栏行内入口回归均通过。
 
             ### 📦 安装（标准 DSH bundle）
             ```bash
-            dsh plugin --profile web add https://github.com/MoonlitDropOfBlood/dsh-archive-manager/releases/download/${{ github.ref_name }}/duke-dsh-plugins-dsh-archive-manager-1.5.5.tgz
+            dsh plugin --profile web add https://github.com/MoonlitDropOfBlood/dsh-archive-manager/releases/download/${{ github.ref_name }}/duke-dsh-plugins-dsh-archive-manager-1.6.0.tgz
             # 重启 DSH 后生效
             ```
-            > 注意：npm 包名带 scope，`npm pack` 产物文件名是 `duke-dsh-plugins-dsh-archive-manager-1.5.5.tgz`（不带 `v`），若链接 404 请以 Release 附件实际文件名为准。
+            > 注意：npm 包名带 scope，`npm pack` 产物文件名是 `duke-dsh-plugins-dsh-archive-manager-1.6.0.tgz`（不带 `v`），若链接 404 请以 Release 附件实际文件名为准。
           files: artifacts/*
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}

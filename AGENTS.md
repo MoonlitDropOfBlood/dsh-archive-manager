@@ -9,13 +9,13 @@
 **双版本自适应（特性检测，非版本号，详见 §7）：**
 
 - **DSH < 0.1.7**：侧栏底部（Cordis Plugin 与设置之间）一个"归档"按钮，点击弹出归档管理面板——本文件主要描述的经典形态。
-- **DSH ≥ 0.1.7**：DSH 自带归档管理（侧栏"仅显示已归档"筛选 + 行内归档/取消归档操作），本插件**只补它缺少的删除**：归档行 "…" 菜单多一行"删除会话…"（danger 红行）+ 行尾悬停多一个 🗑 按钮 → 弹永久删除二次确认框；**不显示**自己的面板按钮。
+- **DSH ≥ 0.1.7**：本插件的**归档管理面板加回来**，但入口从侧栏底部挪到**设置面板里的独立页面**（通过 `settings.section` 槽注册 id `archive-manager` / label「归档管理」/ order 35 的分区页面，不再是 `.am-panel` 弹窗浮层）；同时**保留侧栏行内的删除入口**：归档行 "…" 菜单多一行"删除会话…"（danger 红行）+ 行尾悬停多一个 🗑 按钮 → 弹永久删除二次确认框。侧栏底部**不再**出现"归档"按钮，footer 槽只渲染删除二次确认框。
 
 **三个大版本都支持**（0.1.x / 0.2.x）。跨大版本新增两层约束，详见 §8：
 **peerDependencies 兼容闸门**（0.2.0 起，声明的 `@deepseek-ai/dsh*` 版本范围必须覆盖运行时，否则整个 bundle 被 dsh 静默跳过）+
 `sessionPersistence.locate()` 返回值语义变更（0.2.0 起返回日志**文件**而非会话**目录**）。
 
-经典形态（< 0.1.7）的功能：
+归档管理面板的功能（两种模式**共用同一份列表**：< 0.1.7 是侧栏底部按钮弹出的面板，≥ 0.1.7 是设置里的独立页面）：
 
 - 按**项目（工作区）分组**展示归档会话，组内按**最新更新时间倒序**。
 - 支持**搜索**（标题 / 项目名）。
@@ -33,7 +33,7 @@ dsh-archive-manager/
 ├── cordis.patch.yml      # dsh bundle patch（挂载行）
 ├── verify-constructor.mjs   # npm run verify ①：Host 构造 + Remote 标记
 ├── verify-typert-compat.mjs # npm run verify ②：双版本 typert 线格式（驱动真实 0.1.5/0.1.7 校验器）
-├── verify-client-apply.mjs  # npm run verify ③：client apply 冒烟（三个槽位注入 + 现代模式注册）
+├── verify-client-apply.mjs  # npm run verify ③：client apply 冒烟（槽位注入 + 现代模式注册）
 ├── verify-real-install.mjs  # npm run verify ④：拿真实 DSH 安装跑 peer 闸门 + Host 激活 + 两种磁盘布局的删除
 ├── scripts/check-profile-bundle.mjs  # 诊断：真实 dsh-app-boot 会不会跳过本 bundle（--sandbox 用临时 profile 自测本仓库）
 ├── .github/workflows/release.yml  # 打 v* 标签时构建并发布 GitHub Release
@@ -182,14 +182,22 @@ codec: { mode: "strict", typeSymbol: "...", schema: restoreRequestSchema(), crea
 - `Remote` 装饰器 / `TypertRemoteService` / cordis `[Service.init]` / 六个注入服务（workspaceRegistry、storageDomain、sessionPersistence、sessionQuery、sessions、agents）/ `locate` / `setState` / `listSessions` 在 0.1.7 全部保持兼容——**Host 半 `index.js` 无需改动**。
 - 校验改没改，`npm run verify` 会拿**真实安装里的校验器**跑（见下），别靠肉眼。
 
-**(b) 0.1.7 自带归档管理——UI 按特性检测分双模式。**
+**(b) 0.1.7 自带归档管理——UI 按特性检测分双模式（modern 模式的入口在设置分区页）。**
 
 - **检测信号**：0.1.7 的 ui-workspace 在注册内置归档浏览区时，通过 `children` 声明 `sidebar.workspaces.session.menu.item` / `sidebar.workspaces.session.row.action` 两个列表槽。`ctx.slots.inject(key, cb)` 对**未声明的 key 永远不触发**（等声明，不抛错——`dsh-client-ui-renderer` 的声明感知实现），于是：
   - 注册这两个 inject，回调里 `markModern()` + `ctx.slots.register(...)` 注入删除入口；
   - < 0.1.7 上两个回调永不执行 → 现代 UI 完全不存在、`modernStore` 保持 false → 侧栏按钮/面板照旧（= 维持现状）；
   - ≥ 0.1.7 上回调在 ui-workspace 注册时执行 → `modernStore` 翻 true → footer 渲染器改道（不渲染按钮，只按 `deleteStore` 渲染确认框），同时 `legacyStyleTag.textContent = ""` 永久撤掉 `[class*="footerActions"]` 列排 CSS，不干扰 0.1.7 自己的页脚布局。
 - **不要用版本号**：版本字符串客户端拿不到、也不覆盖 0.1.6-alpha 之类的中间形态；槽位声明与内置归档管理**同源同现**，是唯一可靠的信号。
+- **设置里的「归档管理」分区（modern 模式的入口）**：归档管理面板**加回来了**，只是入口从侧栏底部按钮换成了**设置面板里的独立页面**——
+  - `settings.section` 槽注册一个分区页面：id `archive-manager`、label「归档管理」、order 35。label 用 **thunk**（函数形式，由设置框架按需取用），不写死成字符串常量。
+  - 页面组件是 `ArchiveManagerPage`——复用 `ArchiveManager` 的 `page` 形态，**根节点 `.am-page`，不再是 `.am-panel` 弹窗浮层**；页面内容就是原来弹窗面板里的那份列表（分组 / 搜索 / 还原 / 删除 / 无效记录 / ghost 提示）。组件收到 `{ close }`（设置框架给的退出回调）与设置框架的标准 props。
+  - 导航图标通过 `settings.section.icon` 槽注册，**用同一个 id**（`archive-manager`）——注册的组件是 `NavIcon`（内部按 `size` 画 `ArchiveIcon`），收到 `{ size, active }`。
+  - **注册时机**：只在 modern 模式下请求一次 `settings.section` / `settings.section.icon` 的 inject——即上面那两个侧栏槽声明、`markModern()` 之后。legacy（< 0.1.7）永远不请求，侧栏底部按钮 + 弹窗面板原样保留。
+  - **版本可用性**：`settings.section` 自 DSH **0.1.5-rc.3** 起存在；`settings.section.icon` 自 **0.2.2-rc.1** 起存在——更老的运行时没有该槽时**自动回落默认齿轮图标**，页面本身照常可用。
+  - **仍然拿那两个侧栏槽位做特性检测**：设置分区页对运行时的最低要求（`settings.section` 0.1.5-rc.3）与 modern / legacy 的分流点（0.1.7）**不是同一个版本边界**，用版本号、或用"有没有设置槽"来分流，都会在中间版本上判错；那两个侧栏槽位声明与 DSH 内置归档管理**同源同现**，仍然是唯一可靠的信号。
 - **删除入口**（都只对"已归档且非 ghost"的行渲染，判定走 `GlobalStandardProps.useWorkspaces`——每个槽组件都有的全局标准 hook，旧版页脚同样靠它）：
+  - 这两个入口在 modern 模式下**保留不变**；modern 模式下 footer 槽**仍然只渲染删除二次确认框**。
   - `menu.item` order 450：ui-primitives `MenuItemButton`（`danger` + `separatorBefore`），选中后 `setMenuOpen(false)` 再弹框；无 primitives 时退回 `role="menuitem"` 原生按钮。
   - `row.action` order 300：28×28 图标按钮（对齐 ui-workspace 自家 `iconButton` 尺寸），Tooltip 包裹。
   - 两者都只 `deleteStore.set({sessionId, displayTitle})`，确认框统一由 footer 槽渲染（层级结论与 §注意事项第一条相同：foot 槽的 fixed 层才能压过 better-sidebar）。
@@ -251,9 +259,10 @@ dsh plugin --profile web add /path/to/dsh-archive-manager   # 安装/重装到�
 3. 还原 / 删除 / 无效记录清理 / ghost 提示正常。
 
 **DSH ≥ 0.1.7：**
-1. 侧栏底部**不再**出现"归档"按钮（内置归档管理接管）。
-2. 归档筛选视图里，行尾悬停出现 🗑、"…" 菜单出现"删除会话…"红行（非归档行不出现）。
-3. 删除走二次确认框：取消 / Esc / 失败原因 / ghost 提示 / 成功后行**立即**消失（无需重启）都正常。
+1. 侧栏底部**不再**出现"归档"按钮。
+2. **设置里出现"归档管理"分区**（带归档图标），点进去是**独立页面**（不是弹窗浮层）：页面内搜索 / 按项目分组 / 还原 / 删除 / 无效记录与 ghost 提示都正常。
+3. 归档筛选视图里，行尾悬停出现 🗑、"…" 菜单出现"删除会话…"红行（非归档行不出现）。
+4. 删除走二次确认框：取消 / Esc / 失败原因 / ghost 提示 / 成功后行**立即**消失（无需重启）都正常。
 
 ## 发布
 
@@ -261,7 +270,7 @@ dsh plugin --profile web add /path/to/dsh-archive-manager   # 安装/重装到�
 
 ## 常规注意事项
 
-- **弹窗层级（z-index / stacking context）**：全屏弹窗**不要**注册到 `shell.overlay` 槽。AppFrame 把 `shell.overlay` 渲染在 `.overlayLayer`（`position:absolute; z-index:20`）内，该层形成独立 stacking context，子元素的 z-index 被锁死在其下；dsh-better-sidebar 会把整层 append 到 `document.body`（`position:fixed; z-index:25`），因此 `shell.overlay` 里的弹窗会被它盖住。**照抄 ui-settings 的做法**：把 `position:fixed; inset:0; z-index:1000` 的遮罩从侧栏 foot 槽（`sidebar.settings` / `sidebar.footer.action`）渲染——侧栏列不构成 stacking context，fixed 层直接参与根 stacking context，压过 better-sidebar 的 25。DSH 生态约定：shell overlay = 20、better-sidebar = 25、ui-cordis 动态插件面板 = 30、应用弹层（菜单/tooltip/modal）= 100+。
+- **弹窗层级（z-index / stacking context）**：全屏弹窗**不要**注册到 `shell.overlay` 槽。AppFrame 把 `shell.overlay` 渲染在 `.overlayLayer`（`position:absolute; z-index:20`）内，该层形成独立 stacking context，子元素的 z-index 被锁死在其下；dsh-better-sidebar 会把整层 append 到 `document.body`（`position:fixed; z-index:25`），因此 `shell.overlay` 里的弹窗会被它盖住。**照抄 ui-settings 的做法**：把 `position:fixed; inset:0; z-index:1000` 的遮罩从侧栏 foot 槽（`sidebar.settings` / `sidebar.footer.action`）渲染——侧栏列不构成 stacking context，fixed 层直接参与根 stacking context，压过 better-sidebar 的 25。DSH 生态约定：shell overlay = 20、better-sidebar = 25、ui-cordis 动态插件面板 = 30、应用弹层（菜单/tooltip/modal）= 100+。**这条只针对 legacy（< 0.1.7）的全屏弹窗面板**：≥ 0.1.7 的归档管理是设置面板里的普通分区页面，由设置框架承载，不走这条遮罩路径。
 - **不要直接编辑 `~/.dsh/profiles/web/cordis.yml`**（那是生成的文件，patch 覆盖在 `cordis.patch.yml`）。
 - `cordis.patch.yml` 顶层是一个 patch 数组：`- insert:` 用于新增行，`- id:` 用于覆盖已有行。
 - `client.js` 用 `require("react")`（bundle 的模块表提供），**不要** `import` 或动态插件的 `styles`/`host` 全局。

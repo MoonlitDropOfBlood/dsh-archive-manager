@@ -12,14 +12,23 @@
  *   stacking-context rationale).
  * - DSH >= 0.1.7 (modern): the shell ships its own archive management (the
  *   sidebar "仅显示已归档" filter with per-row archive actions), so this
- *   plugin adds ONLY the missing delete affordance: a danger row in each
+ *   plugin adds the missing delete affordance — a danger row in each
  *   archived session's "..." menu (`sidebar.workspaces.session.menu.item`)
  *   and a hover trash button at the row end
  *   (`sidebar.workspaces.session.row.action`), both opening a confirm dialog
- *   rendered from the sidebar foot slot. Detection = whether those slots
- *   ever get declared: `ctx.slots.inject()` on an undeclared key never
- *   fires, so pre-0.1.7 builds stay on the legacy path automatically, and
- *   the footer button hides itself the moment the modern slots appear.
+ *   rendered from the sidebar foot slot — and brings its OWN archive manager
+ *   page back as an independent page INSIDE the settings panel: a
+ *   `settings.section` entry (id "archive-manager", label 「归档管理」,
+ *   order 35) plus its navigation icon (`settings.section.icon`, same id).
+ *   The settings shell owns the modal chrome, the navigation column and the
+ *   content scroll, so the page only lays out its own content (`.am-page`).
+ *   Both settings registrations happen in modern mode only — the legacy
+ *   footer button and its modal panel stay untouched.
+ *
+ * Detection = whether the sidebar slots ever get declared:
+ * `ctx.slots.inject()` on an undeclared key never fires, so pre-0.1.7 builds
+ * stay on the legacy path automatically, and the footer button hides itself
+ * the moment the modern slots appear.
  *
  * The panel/dialog mirrors the DSH 工作区 (workspace) browsing region: a
  * dialog surface using the same design tokens as the workspace browser —
@@ -113,6 +122,19 @@ window.__ModuleLoader__.load({
 .am-empty{color:var(--dsw-alias-label-tertiary,inherit);padding:16px 12px;font-size:13px;line-height:20px;text-align:center;}
 .am-error{color:var(--dsw-alias-state-error-primary,#e5484d);padding:8px 24px;font-size:12px;line-height:18px;}
 .am-ghost{color:var(--dsw-alias-label-secondary,inherit);padding:8px 24px;font-size:12px;line-height:18px;}
+
+/* Page — the same archive list rendered as an independent page inside the
+   DSH settings panel (modern mode). The settings shell owns the modal
+   chrome, the navigation column and the content scroll, so this surface
+   drops the panel's fixed height, border, radius, shadow and inner
+   clipping; the horizontal padding of the panel's own rows is neutralized
+   as well, because the shell already pads the content column. */
+.am-page{display:flex;flex-direction:column;max-width:720px;width:100%;box-sizing:border-box;color:var(--dsw-alias-label-primary,inherit);}
+.am-page .am-header{padding-left:0;padding-right:0;}
+.am-page .am-search{padding-left:0;padding-right:0;}
+.am-page .am-body{overflow:visible;padding-left:0;padding-right:0;}
+.am-page .am-error{padding-left:0;padding-right:0;}
+.am-page .am-ghost{padding-left:0;padding-right:0;}
 
 /* ---- 0.1.7+ modern surfaces (delete affordances on the built-in archive) ---- */
 
@@ -564,14 +586,23 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function ArchiveIcon() {
+      function ArchiveIcon({ size }) {
+        const px = size || 16;
         return React.createElement(
           "svg",
-          { width: 16, height: 16, viewBox: "0 0 14 14", fill: "none", stroke: "currentColor", strokeWidth: 1.1, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+          { width: px, height: px, viewBox: "0 0 14 14", fill: "none", stroke: "currentColor", strokeWidth: 1.1, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
           React.createElement("rect", { x: 1.5, y: 2, width: 11, height: 3.5, rx: 0.8 }),
           React.createElement("path", { d: "M2.5 5.5v5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-5" }),
           React.createElement("path", { d: "M5.5 8h3" })
         );
+      }
+
+      // Settings navigation icon for the archive manager section. The
+      // settings shell owns the button, the label and the container and asks
+      // for a square edge in pixels (`size`, 16 by default).
+      function NavIcon({ size }) {
+        const px = size || 16;
+        return React.createElement(ArchiveIcon, { size: px });
       }
 
       function FolderIcon() {
@@ -683,7 +714,13 @@ window.__ModuleLoader__.load({
         return { groups, orphans };
       }
 
-      function ArchiveManager({ slotProps, onClose }) {
+      // `page: true` renders the archive list as an independent settings page
+      // (root node `.am-page`) instead of the legacy modal panel (`.am-panel`).
+      // The settings shell owns the page chrome and the content scroll, so the
+      // page form drops the panel's own height/border/radius/shadow and its
+      // click-swallowing handler; no onClose means no close button (the
+      // settings panel owns that affordance).
+      function ArchiveManager({ slotProps, onClose, page }) {
         const [query, setQuery] = React.useState("");
         const [busy, setBusy] = React.useState(null);
         const [confirming, setConfirming] = React.useState(null);
@@ -846,13 +883,25 @@ window.__ModuleLoader__.load({
           ? React.createElement("div", { className: "am-ghost" }, ghostIds.length + " 个已删除会话仍驻留内存（已隐藏），重启 DSH 后自动清除")
           : null;
         return React.createElement(
-          "div", { className: "am-panel", onClick: (e) => e.stopPropagation() },
+          "div",
+          page
+            ? { className: "am-page" }
+            : { className: "am-panel", onClick: (e) => e.stopPropagation() },
           header,
           error ? React.createElement("div", { className: "am-error" }, error) : null,
           ghostNotice,
           search,
           body
         );
+      }
+
+      // The archive manager as an independent page of the settings panel.
+      // The settings shell hands over its owner props (`close`) and the root
+      // standard props (useWorkspaces / useSessions …) — exactly the props the
+      // legacy panel gets from the sidebar footer slot — so the very same
+      // list component renders in both surfaces.
+      function ArchiveManagerPage(props) {
+        return React.createElement(ArchiveManager, { slotProps: props, page: true });
       }
 
       // ---- Modern (DSH >= 0.1.7) delete surfaces ---------------------------
@@ -1134,6 +1183,29 @@ window.__ModuleLoader__.load({
         }
       ));
 
+      // ---- Settings page (modern mode) -------------------------------------
+      // The settings shell declares `settings.section` (since DSH
+      // 0.1.5-rc.3) and `settings.section.icon` (since DSH 0.2.2-rc.1).
+      // Both are requested through ctx.slots.inject(): an undeclared key
+      // simply waits for its declaration instead of throwing, so a runtime
+      // without the icon slot falls back to the shell's default gear glyph
+      // while the page itself keeps working. The page id must equal the icon
+      // id — an unmatched icon never renders.
+      const SETTINGS_SECTION_ID = "archive-manager";
+      let settingsSectionRequested = false;
+      function ensureSettingsSection() {
+        if (settingsSectionRequested) return;
+        settingsSectionRequested = true;
+        ctx.slots.inject("settings.section", () => ctx.slots.register(
+          { name: "settings.section", id: SETTINGS_SECTION_ID, order: 35, label: () => "归档管理" },
+          ArchiveManagerPage
+        ));
+        ctx.slots.inject("settings.section.icon", () => ctx.slots.register(
+          { name: "settings.section.icon", id: SETTINGS_SECTION_ID, order: 35 },
+          NavIcon
+        ));
+      }
+
       // ---- Modern-mode registrations (fired only on DSH >= 0.1.7) ----------
       // ui-workspace declares these two lists when it registers the built-in
       // archive browsing region (the "仅显示已归档" filter world). On earlier
@@ -1141,9 +1213,11 @@ window.__ModuleLoader__.load({
       // silently, these callbacks never run, no entry is registered, and the
       // legacy footer button stays — that IS the version switch. The first
       // declaration also flips markModern(), which hides the legacy button
-      // and drops the footer-column CSS for good.
+      // and drops the footer-column CSS for good, and asks for the settings
+      // page exactly once.
       ctx.slots.inject("sidebar.workspaces.session.menu.item", () => {
         markModern();
+        ensureSettingsSection();
         return ctx.slots.register(
           { name: "sidebar.workspaces.session.menu.item", id: "dsh-archive-manager.delete", order: 450 },
           DeleteMenuEntry
@@ -1151,6 +1225,7 @@ window.__ModuleLoader__.load({
       });
       ctx.slots.inject("sidebar.workspaces.session.row.action", () => {
         markModern();
+        ensureSettingsSection();
         return ctx.slots.register(
           { name: "sidebar.workspaces.session.row.action", id: "dsh-archive-manager.delete", order: 300 },
           DeleteRowButton

@@ -1,7 +1,7 @@
 {
   "name": "@duke-dsh-plugins/dsh-archive-manager",
-  "version": "1.5.6",
-  "description": "Archive manager for DeepSeek Harness: DSH < 0.1.7 gets the grouped search/restore/delete panel; DSH >= 0.1.7 adds the delete action missing from the built-in archive management.",
+  "version": "1.6.0",
+  "description": "Archive manager for DeepSeek Harness: grouped search/restore/delete for archived sessions — a sidebar-footer panel on DSH < 0.1.7, a Settings page (plus sidebar row delete actions) on DSH >= 0.1.7.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MoonlitDropOfBlood/dsh-archive-manager.git"
@@ -48,8 +48,8 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-storage-domain": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.0 || ^0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.0 || ^0.3.0-rc.1"
+    "@deepseek-ai/dsh-storage-domain": ">=0.1.0-rc.6 <0.4",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.6 <0.4"
   },
   "dependencies": {
     "zod": "^4.4.3"
@@ -59,6 +59,6 @@
     "verify": "node verify-constructor.mjs && node verify-typert-compat.mjs && node verify-client-apply.mjs && node verify-client-theme-tokens.mjs && node verify-real-install.mjs"
   },
   "engines": {
-    "dsh": "^0.1.0-rc.6 || ^0.2.0-rc.1 || ^0.2.1-rc.0 || ^0.3.0-rc.1"
+    "dsh": ">=0.1.0-rc.6 <0.4"
   }
 }
