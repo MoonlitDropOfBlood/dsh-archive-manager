@@ -425,7 +425,8 @@ window.__ModuleLoader__.load({
 
       // ctx.get() reads the service without the property-accessor inject
       // guard; it exists because the $mount above just created it.
-      const remote = ctx.get("remote.archiveManager");
+      // DSH 0.4 registers namespace services as `remote:<ns>`, 0.3 as `remote.<ns>`.
+      const remote = ctx.get("remote:archiveManager") || ctx.get("remote.archiveManager");
 
       // ui-primitives (MenuItemButton / Tooltip / IconTrashOutlineRegular) is
       // part of the 0.1.7+ module table — ui-workspace requires it from the

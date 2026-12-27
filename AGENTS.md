@@ -218,8 +218,8 @@ dsh: skipping profile bundle "@duke-dsh-plugins/dsh-archive-manager": Error: Plu
 
 **整个 bundle 一行都不挂载**：Host 服务没有、typert manifest 没有、client bundle 也不在 `window.__DSH_BOOT__` 里。插件不是"报错"，是"消失"——所以排查 0.2.x 上的加载问题，先看这句 skipping 有没有出现。
 
-- **修复方式是声明真实的版本范围**（`^0.1.0-rc.6 || ^0.2.0-rc.1`），**不是**申请豁免。`dsh plugin allow-version` 那种 exact-version exemption 只是绕过闸门，运行时该崩还是崩。
-- 注意 `^0.2.0` **不匹配** `0.2.0-rc.1`（caret 的下界不会因为 `includePrerelease` 而下探到 `0.2.0-0`），所以 prerelease 线必须显式写 `^0.2.0-rc.1`。
+- **修复方式是声明真实的版本范围**（现为**单一区间** `>=0.1.0-rc.6 <0.5`，v1.6.1；旧写法是 `^0.1.0-rc.6 || ^0.2.0-rc.1`），**不是**申请豁免。`dsh plugin allow-version` 那种 exact-version exemption 只是绕过闸门，运行时该崩还是崩。
+- 单一区间按「>=下限 <上限」写：`<0.5` 归一为 `<0.5.0-0`，放行 0.2.x/0.3.x 与 0.4.0-alpha/rc/0.4.0/0.4.9、拒 0.5.0-alpha.1/0.5.0（`<0.4` 会连 0.4.0-alpha/rc 一起拒）。多段 `||` 与 caret 的 prerelease 陷阱（`^0.2.0` 不匹配 `0.2.0-rc.1`）在单一区间下不再适用。`client.js` 取 remote 服务改 `ctx.get("remote:archiveManager") || ctx.get("remote.archiveManager")`（DSH 0.4 键名 `remote:<ns>`，0.3 原样点号）。
 - 新增一个大版本时，范围要能同时覆盖旧运行时；`verify-real-install.mjs` 会用真实安装的 `semver` 断言 `0.1.5` / `0.1.7` / 当前运行时三条都满足，防止"支持 0.2"顺手把 0.1 弄丢。
 
 **(b) `sessionPersistence.locate()` 返回值语义变更。**
